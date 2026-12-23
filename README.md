@@ -1,217 +1,85 @@
-# dfit-pressure-diagnostics
+# DFIT pressure diagnostics
 
-**An open-source Python toolkit for Diagnostic Fracture Injection Test (DFIT) interpretation.**
+This [PERD](https://perd.app) workflow interprets a diagnostic fracture injection test (DFIT) from its pressure falloff. It adapts the [dfit-pressure-diagnostics toolkit](https://github.com/tarunjoshi03/dfit-pressure-diagnostics) of Tarun Joshi, version 2.0.0, developed at the Harold Vance Department of Petroleum Engineering of Texas A&M University. The original README is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md), and the `dfit` package, the notebooks and the data keep their folders.
 
-G-function before-closure analysis, automated fracture-closure picking, leakoff-regime classification, after-closure flow-regime analysis, probabilistic uncertainty quantification, fracture design bridge, and a synthetic DFIT generator - in one documented, tested package.
+## Method
 
-Developed as part of DFIT pressure-diagnostics research in the Harold Vance Department of Petroleum Engineering at Texas A&M University.
+A DFIT pumps a small volume of fluid into a formation, shuts the well in and records the pressure decline. The toolkit maps the shut-in time onto the G-function of Nolte and examines the semilog derivative $G\,dP/dG$. Its shape relative to a straight line through the origin indicates one of four leakoff regimes after Barree and co-authors, namely normal leakoff, pressure-dependent leakoff, fracture-height recession and fracture-tip extension. The closure picker fits that line to the early part of the curve and takes closure where the derivative falls persistently below it. The probabilistic classifier repeats the classification and the closure pick on 200 copies of the record with added gauge noise, and it reports regime probabilities and the P10 to P90 range of the closure pick.
 
----
+## Operations
 
-## Why this exists
+| Operation | Purpose | Answers |
+| --- | --- | --- |
+| `synthetic_dfit` | Makes a synthetic DFIT with the generator of the original | CSV text with a known answer |
+| `interpret` | Classifies the leakoff regime and picks closure for one DFIT | A stream of the G-function curve, the regime probabilities, the closure picks, ISIP and net pressure |
+| `evaluate` | Scores the method and simple benchmarks on synthetic DFITs | A stream of per-record results, then the accuracy and the closure error of each method |
 
-DFITs are small pump-in/falloff tests that yield closure stress, net pressure, leakoff mechanism, pore pressure, and permeability - the inputs that calibrate every hydraulic-fracture design. Yet, as Barree, Miskimins and Gilbert document in SPE-169539-PA, a large fraction of tests are misanalysed: ISIP is read off the wrong point, closure is picked inside a pressure-dependent-leakoff hump, and a pseudo-radial flow regime is forced out of data that never developed one.
+The page runs `interpret` and `evaluate`, plots the G-function curves and places the derivative-peak benchmark beside the closure pick of the method.
 
-The open-source tooling for DFITs is thin. A couple of G-function plotters exist, but there is no clean, well-documented Python package that brings together:
+## Input data
 
-- **before-closure** G-function diagnostics with proper noise-tolerant derivatives,
-- **leakoff-regime classification** into the four canonical Barree signatures,
-- **after-closure** flow-regime analysis that refuses to over-call radial flow,
-- a **probabilistic classifier** that outputs regime probabilities and closure stress confidence intervals, and
-- a **synthetic data generator** so the whole workflow can be exercised without proprietary well data.
+The page opens with a synthetic DFIT from the generator, with its ground truth beside the results. Five bundled synthetic records are also available. Other tests need a CSV file with the columns below, in time order.
 
-This toolkit fills that gap.
+| Column | Content |
+| --- | --- |
+| `time_min` | Time from the start of injection, in minutes |
+| `pressure_psi` | Bottomhole pressure, in psi |
+| `rate_bpm` | Injection rate, in barrels per minute, above zero during injection and zero during the shut-in |
 
----
+The pumping time is the time of the last row with a rate above zero. The gauge noise for the bootstrap is estimated from the data unless it is given.
 
-## Install
+## Accuracy
 
-```bash
-git clone https://github.com/tarunjoshi03/dfit-pressure-diagnostics.git
-cd dfit-pressure-diagnostics
-pip install -e .
-```
+All data are synthetic, because the original publishes no field data with a known answer. The tables count records with the correct leakoff regime and give the mean absolute error of the closure pressure.
 
-Requires Python 3.9+, NumPy, SciPy, Matplotlib, and pandas.
+| Setting | Method accuracy | Nearest centroid | Majority class | Method closure error | Derivative-peak closure error |
+| --- | --- | --- | --- | --- | --- |
+| Published DFITBench result | 96 % (100, 98 and 89 % by noise level) | | | | |
+| DFITBench, original scoring, 1,008 records | 96.1 % (100.0, 98.5 and 89.9 %) | 95.4 % | 25 % | 783 psi | 210 psi |
+| DFITBench, held-out scoring, 1,008 records | 25.0 % | 64.5 % | 25 % | 783 psi | 210 psi |
+| Held-out data, original scoring, 200 records | 98.0 % | 97.0 % | 25 % | 587 psi | 193 psi |
+| Held-out data, held-out scoring, 200 records, three seeds (default) | 48.5 to 49.0 % | 32.0 % | 25 % | 586 to 587 psi | 193 psi |
 
----
+**Original scoring** follows the evaluation code of the original. It hands the classifier the true closure G of the record to bound its window, and the true gauge noise. Under this procedure the workflow repeats the published DFITBench predictions record by record. **Held-out scoring** gives the method neither value, as in a real test, so the classifier uses its own closure pick and an estimate of the noise.
 
-## Quick start
+**Held-out data** are new synthetic records with the closure G, the pressures, the pumping time, the record length and the noise drawn at random. DFITBench repeats three formation presets, and the shape metrics of the classifier were calibrated on the same generator.
 
-```python
-import dfit
+The results lead to three conclusions.
 
-# 1. Generate a synthetic DFIT with known ground truth
-d = dfit.generate_dfit(
-    regime="pressure_dependent",
-    isip_psi=8000, closure_pressure_psi=6800, closure_G=6.0, seed=7,
-)
+- The classifier separates the four regimes well when the true closure G is known, also on the held-out data.
+- The automatic closure pick is the weak link. On DFITBench it lands at 35 % of the largest G of the record in nearly all cases, and it misses the true closure pressure by 590 to 780 psi on average. The simple peak of $G\,dP/dG$ comes about three times closer to the truth.
+- Without a known closure, the classifier is right for about half of the held-out records and for a quarter of the DFITBench records, the level of the majority class. On DFITBench it then calls nearly all records height recession.
 
-# 2. Run the full interpretation pipeline
-result = dfit.analyze_dfit(d.time_min, d.pressure_psi, d.rate_bpm)
-print(result.summary())
-```
+A user with a closure pick from another analysis, such as a square-root-of-time plot, can enter it as the known closure G. The regime probabilities then follow the original scoring.
 
-```
-DFIT INTERPRETATION SUMMARY
-========================================
-ISIP                 : 8,000 psi
-Leakoff regime       : pressure_dependent (confidence 0.80)
-Closure G            : 6.94
-Closure pressure     : 6,083 psi
-Closure time         : 62.2 min
-Net pressure         : 1,917 psi
-After-closure regime : undeveloped
-Radial flow supported: False
-Pore pressure        : not estimated
-```
+The nearest-centroid benchmark classifies the two shape metrics of the original, the normalized area and the intercept ratio, by their distance to the class means of 108 training records from the DFITBench presets with unused seeds. The majority class is the share of the most common regime. Ranges span bootstrap seeds 0, 1 and 2. The classifier has no trained weights, so the seeds change only the bootstrap noise.
 
-```python
-# 3. Probabilistic classification with closure stress uncertainty
-from dfit.probabilistic import probabilistic_classify
-import numpy as np
+## Differences from the original
 
-fall = np.isfinite(d.G)
-G = d.G[fall]; p = d.pressure_psi[fall]
-o = np.argsort(G); G, p = G[o], p[o]
+- **Held-out scoring.** The evaluation hands the method neither the true closure G nor the true noise by default. The option `scoring="original"` restores the procedure of the original.
+- **Held-out data.** A second synthetic dataset with random formation parameters stands beside DFITBench.
+- **Benchmarks.** The nearest-centroid classifier, the majority class and the derivative-peak closure pick are new.
+- **Benchmark file.** The 75 MB file `data/benchmark/records.jsonl` stays in the repository but unread. The workflow regenerates the records with the code of the original, and a test confirms that they match the published metadata.
+- **Pumping time.** The pumping time is the time of the last row with a rate above zero, as in `dfit.analyze_dfit`.
 
-prob = probabilistic_classify(G, p, noise_psi=3.5, n_bootstrap=200)
-print(prob.summary())
-```
-```
-PROBABILISTIC DFIT INTERPRETATION
-[ Regime probabilities ]
-pressure_dependent     72.1%
-normal                 18.4%
-tip_extension           7.2%
-height_recession        2.3%
-Entropy: 0.821 nats (max = 1.386, certain = 0.000)
-[ Closure pick distribution ]
-Closure G  : 6.94 +/- 0.12  [P10=6.79, P90=7.08]
-Closure P  : 6,083 +/- 21 psi  [P10=6,048, P90=6,118]
-Bootstrap  : 198 realisations
+The `dfit` package itself is unchanged.
 
-```
----
+## Limits
 
-## What's inside
+The workflow is a research and teaching tool, as the original states. The generator is phenomenological and reproduces the diagnostic signatures, not the mechanics of a fracture. The accuracy figures above hold for synthetic records from this generator, and no field test with a known answer has been scored. Closure picks from this workflow need a check against other diagnostic plots before use in a design.
 
-| Module | Purpose |
-|---|---|
-| `dfit.gfunction` | Nolte g- and G-functions (both leakoff bounds), superposition and sqrt-time functions, inverse G-to-time map |
-| `dfit.derivatives` | Bourdet windowed log-derivative and the semilog G·dP/dG derivative, with noise smoothing |
-| `dfit.isip` | ISIP estimation by log-time extrapolation and a wellbore-storage / tortuosity decompression model |
-| `dfit.leakoff` | Leakoff-regime classification into the four Barree signatures |
-| `dfit.closure` | Automated fracture-closure picking and net-pressure calculation |
-| `dfit.afterclosure` | After-closure flow-regime detection and pore-pressure extrapolation |
-| `dfit.synthetic` | Forward-model synthetic DFITs for any regime, with exact ground truth |
-| `dfit.fracdesign` | PKN fracture treatment design parameters from DFIT outputs: C_L, fluid efficiency, treating pressure, volume |
-| `dfit.probabilistic` | Probabilistic leakoff-regime classifier with closure stress P10-P90 confidence intervals via bootstrap |
-| `dfit.benchmark` | DFITBench: generate, save, and load the 1,008-record standardized benchmark dataset |
-| `dfit.workflow` | One-call end-to-end interpretation pipeline |
-
----
-
-## The four leakoff signatures
-
-Classification keys on the shape of G·dP/dG relative to a straight reference line through the origin:
-
-- **Normal** - straight line through the origin; closure is the departure below it.
-- **Pressure-dependent leakoff (PDL)** - a hump *above* the line, from secondary fractures opening at high net pressure.
-- **Fracture-height recession / transverse storage** - a belly *below* the line, from variable fracture compliance.
-- **Fracture-tip extension** - the straight section has a positive intercept (does not pass through the origin).
-
-Notebook `03_leakoff_regime_classification.ipynb` plots all four and walks through the discriminants.
-
----
-
-## Notebooks
-
-1. `01_before_closure_gfunction.ipynb` - the G-function from first principles to a closure pick.
-2. `02_after_closure_analysis.ipynb` - log-log flow-regime diagnostics and the case against forcing radial flow.
-3. `03_leakoff_regime_classification.ipynb` - the four signatures and the classifier.
-4. `04_synthetic_data_generation.ipynb` - how the forward model works and how to control it.
-5. `05_validation_barree_2015.ipynb` - quantitative checks against SPE-169539-PA; reproduces the paper's 3,640 to 3,562 psi first-second decline exactly.
-6. `06_field_data_example.ipynb` - end-to-end interpretation of a realistic field-analog DFIT (Well 1, 518 s pump time).
-7. `07_sensitivity_analysis.ipynb` - how gauge noise and sampling rate degrade closure pick accuracy; bootstrap confidence interval on closure pressure.
-8. `08_fracture_design_bridge.ipynb` - from DFIT outputs to PKN fracture treatment design; DFIT-calibrated vs naive design comparison.
-9. `09_probabilistic_classifier.ipynb` - probabilistic regime classification and closure stress P10-P90 uncertainty quantification.
-10. `10_dfitbench_results.ipynb` - DFITBench evaluation: confusion matrices, accuracy by noise level, closure pressure bias analysis.
-
----
-
-## DFITBench
-
-DFITBench is a standardized synthetic benchmark for DFIT interpretation methods, introduced alongside this toolkit. It addresses the central limitation noted by Mohamed et al. (URTeC 2020): real DFIT data is proprietary and there is no public dataset with known ground truth for comparing methods.
-
-The benchmark contains **1,008 synthetic DFITs** across:
-- 4 leakoff regimes (normal, pressure-dependent, height-recession, tip-extension)
-- 3 formation types (tight gas, shale, conventional)
-- 3 noise levels (1.0, 3.5, 8.0 psi gauge noise)
-- 28 seeds per cell
-
-**Probabilistic classifier results on DFITBench:**
-
-| Noise level | Gauge (psi) | Overall accuracy | PDL accuracy | Normal accuracy |
-|---|---|---|---|---|
-| Low | 1.0 | 100% | 100% | 100% |
-| Medium | 3.5 | 98% | 98% | 100% |
-| High | 8.0 | 89% | 86% | 94% |
-
-Generate the benchmark locally:
-
-```python
-from dfit.benchmark import generate_benchmark, save_benchmark
-records = generate_benchmark(n_per_cell=28)
-save_benchmark(records, "data/benchmark")
-```
-
----
-
-## Validation
-
-The synthetic generator and the interpreter form a closed loop: every test is built from known parameters, then fed back through the pipeline. Across the four leakoff regimes and many noise realisations, the classifier recovers the regime it was built from, ISIP is recovered to within ~1%, and the closure pick is stable with a small, documented late bias consistent with the real-world ambiguity the literature describes. The wellbore-decompression model reproduces the worked example in SPE-169539-PA to the psi.
-
-Run the test suite with `pytest`:
+## Local tests
 
 ```bash
-pytest tests/ -q
+python -m venv .venv && source .venv/bin/activate
+pip install "perd-worker[page]" pytest -r requirements.txt
+pytest
 ```
 
----
+The suite takes a few seconds. It includes the tests of the original and a test that repeats the published predictions on 36 DFITBench records.
 
-## Scope and limitations
+## Licence and credits
 
-This is a research and teaching toolkit, not a commercial interpretation suite. In particular:
+The code is under the MIT licence of the original repository, copyright 2026 Tarun Joshi, in [LICENSE](LICENSE). All data in the repository are synthetic, made by the code of the repository. Please cite the original toolkit as Joshi, T. (2026), dfit-pressure-diagnostics, an open-source Python toolkit for Diagnostic Fracture Injection Test interpretation, https://github.com/tarunjoshi03/dfit-pressure-diagnostics.
 
-- The closure pick is deliberately conservative and carries a small systematic late bias; treat it as a starting point to refine against the sqrt(t) and log-log views, exactly as you would in practice.
-- After-closure permeability is intentionally **not** reported when a flow regime is not cleanly developed, following the central argument of Barree et al. (2015) that forcing a radial solution overstates flow capacity.
-- The synthetic generator is phenomenological - it reproduces the diagnostic *signatures* faithfully, but it is not a full fracture-mechanics simulator.
-- The probabilistic classifier requires an estimate of gauge noise (psi). If unknown, 3.5 psi is a reasonable default for a typical field memory gauge.
-
----
-
-## References
-
-- Barree, R.D., Miskimins, J.L., Gilbert, J.V. (2015) "Diagnostic Fracture Injection Tests: Common Mistakes, Misfires, and Misdiagnoses." *SPE Production & Operations* 30 (2): 84-98. SPE-169539-PA.
-- Barree, R.D., Barree, V.L., Craig, D.P. (2009) "Holistic Fracture Diagnostics: Consistent Interpretation of Prefrac Injection Tests Using Multiple Analysis Methods." SPE-107877-PA.
-- Mohamed et al. (2020) "Advanced Machine Learning Methods for Prediction of Fracture Closure Pressure, Closure Time, Permeability and Time to Late Flow Regimes From DFIT." URTeC-2020-2762.
-- Nolte, K.G. (1979) "Determination of Fracture Parameters from Fracturing Pressure Decline." SPE-8341-MS.
-- Talley, G.R. et al. (1999) "Field Application of After-Closure Analysis of Fracture Calibration Tests." SPE-52220-MS.
-- Bourdet, D., Ayoub, J.A., Pirard, Y.M. (1989) "Use of Pressure Derivative in Well Test Interpretation." SPE-12777-PA.
-
----
-
-## License
-
-MIT - see [LICENSE](LICENSE).
-
-## Citation
-
-If this toolkit supports your work, please cite it:
-```
-Joshi, T. (2026). dfit-pressure-diagnostics: An open-source Python toolkit for
-Diagnostic Fracture Injection Test interpretation. GitHub repository.
-https://github.com/tarunjoshi03/dfit-pressure-diagnostics
-
-```
+The method follows Barree, Miskimins and Gilbert (2015), SPE-169539-PA, Barree, Barree and Craig (2009), SPE-107877-PA, and Nolte (1979), SPE-8341-MS.

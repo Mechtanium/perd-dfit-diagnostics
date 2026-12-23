@@ -1,0 +1,16 @@
+# PERD's build and Store settings for this workflow.
+# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
+
+[compute]
+# small is 2 vCPU and 8 GiB. The method is NumPy code on one core. Measured on
+# the build machine, interpret takes 0.2 to 0.3 s with 200 bootstrap draws,
+# evaluate takes 2 s for 100 held-out records with 50 draws and about 50 s for
+# the full DFITBench with 100 draws, and the worker peaks near 85 MB.
+class = "small"
+
+[workflow]
+summary = "Diagnostic fracture injection test interpretation with G-function leakoff-regime classification, automated closure picking and bootstrap uncertainty, scored against simple benchmarks on held-out synthetic tests."
+tags = ["dfit", "hydraulic-fracturing", "g-function", "closure-stress", "leakoff", "well-testing", "geomechanics"]
+category = "Completions"
+license = "MIT"
+homepage = "https://github.com/tarunjoshi03/dfit-pressure-diagnostics"

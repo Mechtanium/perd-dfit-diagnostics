@@ -1,4 +1,5 @@
-numpy>=1.22
-scipy>=1.8
-matplotlib>=3.5
-pandas>=1.4
+# The workflow's own Python dependencies. The build installs perd-worker
+# itself, so it is not listed here. The dfit package needs NumPy, and its
+# benchmark module imports pandas.
+numpy==2.4.1
+pandas==3.1.2
