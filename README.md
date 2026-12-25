@@ -18,7 +18,7 @@ The page runs `interpret` and `evaluate`, plots the G-function curves and places
 
 ## Input data
 
-The page opens with a synthetic DFIT from the generator, with its ground truth beside the results. Five bundled synthetic records are also available. Other tests need a CSV file with the columns below, in time order.
+The page opens with a synthetic DFIT from the generator, with its ground truth beside the results. Five bundled synthetic records are also available. Other tests need a table with the columns below, in time order.
 
 | Column | Content |
 | --- | --- |
@@ -27,6 +27,10 @@ The page opens with a synthetic DFIT from the generator, with its ground truth b
 | `rate_bpm` | Injection rate, in barrels per minute, above zero during injection and zero during the shut-in |
 
 The pumping time is the time of the last row with a rate above zero. The gauge noise for the bootstrap is estimated from the data unless it is given.
+
+## A file of your own
+
+On the page, choose **My file** and press **DFIT record**. The button offers the JSON files of PERD's file manager, and the operations read the chosen one themselves. A file is a list of records with the names of the columns above, such as `[{"time_min": 0.5, "pressure_psi": 8210.0, "rate_bpm": 5.0}, ...]`. `python tools/to_json.py table.csv` turns a CSV file into one. In a call from Python, pass a connected file as `data`, or CSV text as `table`.
 
 ## Accuracy
 

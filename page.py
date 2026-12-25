@@ -6,9 +6,10 @@ The Interpretation tab runs ``interpret`` on one DFIT and shows the derivative-p
 import perdlit as pl
 
 import dfit_diagnostics as dd
+from user_files import read_once
 from workflow import evaluate, interpret
 
-SOURCES = ["Synthetic DFIT", "Bundled example", "Upload CSV"]
+SOURCES = ["Synthetic DFIT", "Bundled example", "My file"]
 EXAMPLE_NAMES = {
     "pressure_dependent": "Pressure-dependent leakoff (synthetic)",
     "normal": "Normal leakoff (synthetic)",
@@ -33,7 +34,7 @@ def run_line(run: pl.Run, idle: str) -> None:
 
 
 # --------------------------------------------------------------------- sidebar
-table, example, truth, problem = "", "pressure_dependent", None, None
+table, data, example, truth, problem = "", None, "pressure_dependent", None, None
 with pl.sidebar:
     pl.header("DFIT record")
     source = pl.radio("Source", SOURCES, key="source")
@@ -49,18 +50,14 @@ with pl.sidebar:
         record, truth = dd.synthetic_record(regime, float(syn_noise), int(syn_seed), float(syn_closure))
         table = dd.record_csv(record)
     else:
-        uploaded = pl.file_uploader(
+        data = pl.get_data(
             "DFIT record",
-            type=["csv"],
-            key="upload",
-            help="Columns time_min, pressure_psi and rate_bpm, with a rate above zero during injection and zero during the shut-in.",
+            type="json",
+            key="data",
+            help="A list of records with the fields time_min, pressure_psi and rate_bpm, with a rate above zero during injection and zero during the shut-in. tools/to_json.py in the workflow's repository makes one from a CSV file.",
         )
-        if uploaded is not None:
-            table = uploaded.read().decode("utf-8", errors="replace")
-            try:
-                dd.read_record(table)
-            except ValueError as error:
-                problem = str(error)
+        if data is not None:
+            _, problem = read_once(pl.session_state, data, dd.read_record)
 
     pl.header("Interpretation")
     noise = pl.number_input(
@@ -100,7 +97,7 @@ with interpret_tab:
         "Interpret",
         callable=interpret,
         kwargs={
-            "table": table,
+            **({"table": table} if data is None else {"data": data}),
             "example": example,
             "noise_psi": noise,
             "n_bootstrap": n_bootstrap,
@@ -108,7 +105,7 @@ with interpret_tab:
             "seed": seed,
         },
         key="interpret",
-        disabled=bool(problem) or (source == "Upload CSV" and not table),
+        disabled=bool(problem) or (source == "My file" and data is None),
     )
     run_line(run, "An interpretation with 200 bootstrap draws takes under a second.")
 

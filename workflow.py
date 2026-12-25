@@ -10,9 +10,10 @@ import math
 import threading
 from typing import Any, AsyncIterator, Iterator
 
-from perd_worker import WorkflowStreamOutput, workflow
+from perd_worker import WorkflowData, WorkflowStreamOutput, workflow
 
 import dfit_diagnostics as dd
+from user_files import table_of
 
 
 def _check(name: str, value: float, low: float, high: float) -> None:
@@ -104,6 +105,7 @@ async def interpret(
     n_bootstrap: int = 200,
     known_closure_G: float = 0.0,
     seed: int = 42,
+    data: WorkflowData = None,
 ) -> WorkflowStreamOutput[str, float, float, float, str]:
     """Interpret one DFIT with the probabilistic classifier and the closure picker of the original.
 
@@ -117,7 +119,10 @@ async def interpret(
     - ``("closure", G, pressure, extra, method)``, where extra is the P10 pressure for the bootstrap mean and the P10 G for the bootstrap P90
     - ``("value", number, 0, 0, name)`` for ISIP, net pressure, noise, pump time, pore pressure and the bootstrap count
     - ``("note", 0, 0, 0, text)``
+
+    ``data`` is a file with the same columns from PERD's file manager and takes the place of ``table``.
     """
+    table = await asyncio.to_thread(table_of, table, data)
     if example not in dd.EXAMPLES:
         raise ValueError(f"example must be one of {', '.join(dd.EXAMPLES)}, not {example!r}.")
     _check("noise_psi", noise_psi, 0, 100)
